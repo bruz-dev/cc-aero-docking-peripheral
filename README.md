@@ -91,7 +91,7 @@ These guarantees apply to normal, contract-compliant inventory implementations a
 
 Run `./gradlew test` for the deterministic transfer-kernel test suite. It includes short or failed extraction, partial acceptance, incompatible components, full buffers, aliases and 10,000 randomized item-conservation cases. See [in-game acceptance checklist](docs/acceptance-test.md) for the Minecraft/Sable integration tests required before deployment.
 
-Source compatibility was inspected against the exact released Aeronautics and CC binaries. The transfer kernel's eight JUnit tests pass in isolation. **Full Gradle compilation and a live Minecraft launch have not yet been verified**: the development environment could download the released binaries using curl, but Gradle's Java network connection could not resolve the ModDevGradle plugin. The build workflow is provided to validate compilation on GitHub Actions.
+Source compatibility was inspected against the exact released Aeronautics and CC binaries. The transfer kernel's eight JUnit tests pass in isolation. **Gradle compilation, unit tests and JAR packaging passed in the first GitHub Actions build.** Run `./gradlew runGameTestServer` for an actual NeoForge server smoke test of the connector capability, peripheral discovery, explicit-slot CC transfers, component matching, alias rejection and undocking. The moving-sublevel acceptance checklist is still required before deployment.
 
 ## Upstream references
 

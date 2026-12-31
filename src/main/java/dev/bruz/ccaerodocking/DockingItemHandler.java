@@ -77,7 +77,7 @@ public final class DockingItemHandler implements IItemHandler {
     @Override
     public boolean isItemValid(int slot, ItemStack stack) {
         Objects.checkIndex(slot, 2);
-        return slot == SEND && !stack.isEmpty() && peer() != null;
+        return slot == SEND && !stack.isEmpty();
     }
 
     @Override

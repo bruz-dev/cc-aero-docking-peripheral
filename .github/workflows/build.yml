@@ -24,3 +24,6 @@ jobs:
             build/libs/*.jar
             build/reports/tests/test/
           if-no-files-found: error
+      - name: Launch NeoForge game tests
+        run: ./gradlew --no-daemon runGameTestServer
+        timeout-minutes: 10
