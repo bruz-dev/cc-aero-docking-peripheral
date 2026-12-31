@@ -31,6 +31,6 @@ side="BOTH"
 [[dependencies.cc_aero_docking]]
 modId="computercraft"
 type="required"
-versionRange="[1.123.1]"
+versionRange="[1.122.0,1.124)"
 ordering="AFTER"
 side="BOTH"

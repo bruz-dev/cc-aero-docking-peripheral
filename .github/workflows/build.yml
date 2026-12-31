@@ -7,7 +7,18 @@ permissions:
   contents: read
 jobs:
   build:
+    name: Build and test (CC ${{ matrix.cc.version }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        cc:
+          - version: '1.122.0'
+            id: '2jhB1Ii4'
+          - version: '1.123.0'
+            id: '1fBwB1Up'
+          - version: '1.123.1'
+            id: 'vNI1YrHg'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -16,14 +27,14 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
       - name: Compile, test, package
-        run: ./gradlew --no-daemon build
+        run: ./gradlew --no-daemon -Pcc_version_id=${{ matrix.cc.id }} build
+      - name: Launch NeoForge game tests
+        run: ./gradlew --no-daemon -Pcc_version_id=${{ matrix.cc.id }} runGameTestServer
+        timeout-minutes: 10
       - uses: actions/upload-artifact@v4
         with:
-          name: cc-aero-docking-peripheral
+          name: cc-aero-docking-peripheral-cc-${{ matrix.cc.version }}
           path: |
             build/libs/*.jar
             build/reports/tests/test/
           if-no-files-found: error
-      - name: Launch NeoForge game tests
-        run: ./gradlew --no-daemon runGameTestServer
-        timeout-minutes: 10

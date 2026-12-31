@@ -12,9 +12,9 @@ A NeoForge add-on for Create Aeronautics and CC: Tweaked. Existing docking conne
 | Create Aeronautics (bundled Simulated) | 1.3.3 |
 | Create | 6.0.10 |
 | Sable | 2.0.4 |
-| CC: Tweaked | 1.123.1 |
+| CC: Tweaked | 1.122.x or 1.123.x (default development version: 1.122.0) |
 
-The integration deliberately pins Simulated and CC because their internal capability and transfer method signatures are version-specific. Do not override the exact ranges without rechecking the mixins and tests. Both client and dedicated server should use the same mod versions.
+Simulated is pinned and CC: Tweaked is limited to the 1.122.x–1.123.x release series because the integration depends on internal capability and transfer method signatures. Both CC series share the required transfer implementation; CI builds and exercises the game tests against 1.122.0, 1.123.0, and 1.123.1. Do not widen the range to untested release series without reviewing the mixins. Both client and dedicated server should use the same mod versions.
 
 ## Build in IntelliJ IDEA
 
@@ -22,7 +22,7 @@ The integration deliberately pins Simulated and CC because their internal capabi
 2. Open the root as a Gradle project, select **Gradle Wrapper** and **JDK 21** for the Gradle JVM.
 3. Wait for the first Gradle sync and Minecraft dependency setup (internet access required).
 4. Run `./gradlew build` (Windows: `gradlew.bat build`) in the terminal, or run the Gradle *build* task.
-5. Copy `build/libs/cc-aero-docking-peripheral-1.0.0.jar` (not the sources JAR) into the instance's `mods` folder with the versions above.
+5. Copy `build/libs/cc-aero-docking-peripheral-1.0.1.jar` (not the sources JAR) into the instance's `mods` folder with the versions above.
 
 For a dev instance use `./gradlew runClient` or `./gradlew runServer`. The server run may need its EULA accepted locally before launch. All released mod dependencies are downloaded from Modrinth; their JARs are not redistributed in this repository or bundled into the output. The Gradle wrapper is included.
 
@@ -91,7 +91,7 @@ These guarantees apply to normal, contract-compliant inventory implementations a
 
 Run `./gradlew test` for the deterministic transfer-kernel test suite. It includes short or failed extraction, partial acceptance, incompatible components, full buffers, aliases and 10,000 randomized item-conservation cases. See [in-game acceptance checklist](docs/acceptance-test.md) for the Minecraft/Sable integration tests required before deployment.
 
-Source compatibility was inspected against the exact released Aeronautics and CC binaries. The transfer kernel's eight JUnit tests pass in isolation. **Verified:** Gradle compilation, all eight JUnit tests (including 10,000 randomized transfers), JAR packaging, and both actual NeoForge server integration tests passed in [GitHub Actions run #4](https://github.com/bruz-dev/cc-aero-docking-peripheral/actions/runs/52964586714). One game test exercises a same-grid connector pair, the native capability, CC transfer methods, explicit-slot alias rejection, components and undocking. The second assembles two distinct Sable sublevels, verifies cargo survives assembly and old references cannot extract it, transfers real cargo between the ships, and verifies the other direction's buffer is unchanged. Run `./gradlew runGameTestServer` to repeat these tests. The remaining manual acceptance cases (including orderly reload, configuration-specific wiring and long-running multiplayer stress) are recommended before deployment.
+Source compatibility was inspected against the exact released Aeronautics and CC binaries. The transfer kernel's eight JUnit tests pass in isolation. **Previously verified on CC 1.123.1:** Gradle compilation, all eight JUnit tests (including 10,000 randomized transfers), JAR packaging, and both actual NeoForge server integration tests passed in [GitHub Actions run #4](https://github.com/bruz-dev/cc-aero-docking-peripheral/actions/runs/52964586714). One game test exercises a same-grid connector pair, the native capability, CC transfer methods, explicit-slot alias rejection, components and undocking. The second assembles two distinct Sable sublevels, verifies cargo survives assembly and old references cannot extract it, transfers real cargo between the ships, and verifies the other direction's buffer is unchanged. Run `./gradlew runGameTestServer` to repeat these tests using CC 1.122.0, or use `-Pcc_version_id=vNI1YrHg` for CC 1.123.1. The [current CI workflow](https://github.com/bruz-dev/cc-aero-docking-peripheral/actions/workflows/build.yml) checks all three released versions in the supported series. The remaining manual acceptance cases (including orderly reload, configuration-specific wiring and long-running multiplayer stress) are recommended before deployment.
 
 ## Upstream references
 
