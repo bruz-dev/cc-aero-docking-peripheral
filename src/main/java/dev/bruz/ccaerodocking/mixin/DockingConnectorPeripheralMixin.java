@@ -1,6 +1,7 @@
 package dev.bruz.ccaerodocking.mixin;
 
 import dan200.computercraft.api.lua.LuaException;
+import dan200.computercraft.api.lua.IArguments;
 import dan200.computercraft.api.lua.LuaFunction;
 import dan200.computercraft.api.peripheral.IComputerAccess;
 import dan200.computercraft.shared.peripheral.generic.methods.InventoryMethods;
@@ -12,7 +13,6 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Unique;
 
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 
 /** Adds the stock CC inventory API without replacing the peripheral's type, name or wired behavior. */
@@ -48,16 +48,19 @@ abstract class DockingConnectorPeripheralMixin extends SimPeripheral<DockingConn
     @LuaFunction(mainThread = true)
     public final long getItemLimit(int slot) throws LuaException { return CC_AERO_METHODS.getItemLimit(ccAero$handler(), slot); }
 
+    // Mixin may strip generic parameter signatures (including Optional<Integer>).
+    // CC's Lua method generator rejects erased Optional arguments, silently omitting
+    // the entire method. Parse IArguments instead; CC still validates and moves items.
     @LuaFunction(mainThread = true)
-    public final int pushItems(IComputerAccess computer, String toName, int fromSlot,
-                               Optional<Integer> limit, Optional<Integer> toSlot) throws LuaException {
-        return CC_AERO_METHODS.pushItems(ccAero$handler(), computer, toName, fromSlot, limit, toSlot);
+    public final int pushItems(IComputerAccess computer, IArguments args) throws LuaException {
+        return CC_AERO_METHODS.pushItems(ccAero$handler(), computer,
+            args.getString(0), args.getInt(1), args.optInt(2), args.optInt(3));
     }
 
     @LuaFunction(mainThread = true)
-    public final int pullItems(IComputerAccess computer, String fromName, int fromSlot,
-                               Optional<Integer> limit, Optional<Integer> toSlot) throws LuaException {
-        return CC_AERO_METHODS.pullItems(ccAero$handler(), computer, fromName, fromSlot, limit, toSlot);
+    public final int pullItems(IComputerAccess computer, IArguments args) throws LuaException {
+        return CC_AERO_METHODS.pullItems(ccAero$handler(), computer,
+            args.getString(0), args.getInt(1), args.optInt(2), args.optInt(3));
     }
 
     /** Optional status: the outbound stack is not part of this connector's own inventory. */
