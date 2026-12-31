@@ -1,0 +1,36 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="All Rights Reserved"
+issueTrackerURL="https://github.com/bruz-dev/cc-aero-docking-peripheral/issues"
+[[mods]]
+modId="cc_aero_docking"
+version="${version}"
+displayName="CC: Aero Docking Peripheral"
+authors="bruz-dev"
+description='''Adds CC:Tweaked inventory methods to Create Aeronautics docking connectors, using the existing physical cargo buffers.'''
+[[mixins]]
+config="cc_aero_docking.mixins.json"
+[[dependencies.cc_aero_docking]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+ordering="NONE"
+side="BOTH"
+[[dependencies.cc_aero_docking]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.265,21.2)"
+ordering="NONE"
+side="BOTH"
+[[dependencies.cc_aero_docking]]
+modId="simulated"
+type="required"
+versionRange="[1.3.3]"
+ordering="AFTER"
+side="BOTH"
+[[dependencies.cc_aero_docking]]
+modId="computercraft"
+type="required"
+versionRange="[1.123.1]"
+ordering="AFTER"
+side="BOTH"

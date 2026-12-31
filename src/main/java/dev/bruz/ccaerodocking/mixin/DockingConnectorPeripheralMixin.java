@@ -1,0 +1,65 @@
+package dev.bruz.ccaerodocking.mixin;
+
+import dan200.computercraft.api.lua.LuaException;
+import dan200.computercraft.api.lua.LuaFunction;
+import dan200.computercraft.api.peripheral.IComputerAccess;
+import dan200.computercraft.shared.peripheral.generic.methods.InventoryMethods;
+import dev.bruz.ccaerodocking.DockingItemHandler;
+import dev.simulated_team.simulated.compat.computercraft.peripherals.DockingConnectorPeripheral;
+import dev.simulated_team.simulated.compat.computercraft.peripherals.SimPeripheral;
+import dev.simulated_team.simulated.content.blocks.docking_connector.DockingConnectorBlockEntity;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
+
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+
+/** Adds the stock CC inventory API without replacing the peripheral's type, name or wired behavior. */
+@Mixin(value = DockingConnectorPeripheral.class, remap = false)
+abstract class DockingConnectorPeripheralMixin extends SimPeripheral<DockingConnectorBlockEntity> {
+    @Unique private static final InventoryMethods CC_AERO_METHODS = new InventoryMethods();
+
+    protected DockingConnectorPeripheralMixin(DockingConnectorBlockEntity connector) {
+        super(connector);
+    }
+
+    @Override
+    public Set<String> getAdditionalTypes() { return Set.of("inventory"); }
+
+    @Override
+    public Object getTarget() { return blockEntity; }
+
+    @Unique
+    private DockingItemHandler ccAero$handler() throws LuaException {
+        if (!DockingItemHandler.live(blockEntity)) throw new LuaException("Docking connector is no longer available");
+        return new DockingItemHandler(blockEntity);
+    }
+
+    @LuaFunction(mainThread = true)
+    public final int size() throws LuaException { return CC_AERO_METHODS.size(ccAero$handler()); }
+
+    @LuaFunction(mainThread = true)
+    public final Map<Integer, Map<String, ?>> list() throws LuaException { return CC_AERO_METHODS.list(ccAero$handler()); }
+
+    @LuaFunction(mainThread = true)
+    public final Map<?, ?> getItemDetail(int slot) throws LuaException { return CC_AERO_METHODS.getItemDetail(ccAero$handler(), slot); }
+
+    @LuaFunction(mainThread = true)
+    public final long getItemLimit(int slot) throws LuaException { return CC_AERO_METHODS.getItemLimit(ccAero$handler(), slot); }
+
+    @LuaFunction(mainThread = true)
+    public final int pushItems(IComputerAccess computer, String toName, int fromSlot,
+                               Optional<Integer> limit, Optional<Integer> toSlot) throws LuaException {
+        return CC_AERO_METHODS.pushItems(ccAero$handler(), computer, toName, fromSlot, limit, toSlot);
+    }
+
+    @LuaFunction(mainThread = true)
+    public final int pullItems(IComputerAccess computer, String fromName, int fromSlot,
+                               Optional<Integer> limit, Optional<Integer> toSlot) throws LuaException {
+        return CC_AERO_METHODS.pullItems(ccAero$handler(), computer, fromName, fromSlot, limit, toSlot);
+    }
+
+    @LuaFunction(mainThread = true)
+    public final boolean isDocked() throws LuaException { return ccAero$handler().peer() != null; }
+}

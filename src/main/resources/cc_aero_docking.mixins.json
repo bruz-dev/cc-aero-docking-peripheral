@@ -1,0 +1,15 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.bruz.ccaerodocking.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "DockingConnectorPeripheralMixin",
+    "InventoryCapabilityMixin",
+    "MappedSlotAccessor",
+    "CCInventoryTransferMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

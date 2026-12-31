@@ -1,0 +1,70 @@
+plugins {
+    id 'java-library'
+    id 'net.neoforged.moddev' version '2.0.140'
+    id 'idea'
+}
+group = 'dev.bruz.ccaerodocking'
+version = mod_version
+base { archivesName = 'cc-aero-docking-peripheral' }
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
+    withSourcesJar()
+}
+repositories {
+    mavenCentral()
+    exclusiveContent {
+        forRepository { maven { url = 'https://api.modrinth.com/maven' } }
+        filter { includeGroup 'maven.modrinth' }
+    }
+}
+
+configurations {
+    upstreamBundles { canBeResolved = true; canBeConsumed = false; transitive = false }
+}
+
+// Compile against the exact released mods, not moving branches or private development Maven
+// repositories. ModDev's runtime uses the intact JARs (NeoForge resolves their Jar-in-Jar mods).
+def upstreamMods = [
+    "maven.modrinth:create-aeronautics:${aero_version_id}",
+    "maven.modrinth:sable:${sable_version_id}",
+    "maven.modrinth:create:${create_version_id}",
+    "maven.modrinth:cc-tweaked:${cc_version_id}"
+]
+
+// javac needs the nested Simulated classes and some embedded library types. Extract dependencies
+// into build/ only; never bundle anyone else's code into this add-on.
+def nestedDir = layout.buildDirectory.dir('dependencies/nested')
+def unpackNested = tasks.register('unpackNested', Sync) {
+    from { configurations.upstreamBundles.collect { zipTree(it) } }
+    include 'META-INF/jarjar/*.jar'
+    eachFile { path = name }
+    includeEmptyDirs = false
+    duplicatesStrategy = DuplicatesStrategy.FAIL
+    into nestedDir
+}
+
+dependencies {
+    upstreamMods.each { coordinate ->
+        upstreamBundles coordinate
+        compileOnly(coordinate) { transitive = false }
+        runtimeOnly(coordinate) { transitive = false }
+    }
+    compileOnly files(fileTree(nestedDir) { include '*.jar' }).builtBy(unpackNested)
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+neoForge {
+    version = neoforge_version
+    runs {
+        client { client(); gameDirectory = project.file('run/client') }
+        server { server(); gameDirectory = project.file('run/server'); programArguments.add('--nogui') }
+    }
+    mods { cc_aero_docking { sourceSet sourceSets.main } }
+}
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+tasks.named('processResources') {
+    inputs.property('version', project.version)
+    filesMatching('META-INF/neoforge.mods.toml') { expand(version: project.version) }
+}
+tasks.named('test') { useJUnitPlatform() }
