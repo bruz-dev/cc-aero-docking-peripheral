@@ -1,6 +1,17 @@
 package dev.bruz.ccaerodocking;
 
 import dan200.computercraft.api.lua.LuaFunction;
+import dan200.computercraft.api.lua.ILuaContext;
+import dan200.computercraft.api.lua.LuaException;
+import dan200.computercraft.api.lua.LuaTask;
+import dan200.computercraft.api.lua.MethodResult;
+import dan200.computercraft.api.lua.ObjectArguments;
+import dan200.computercraft.api.peripheral.ForgePeripheralTargets;
+import dan200.computercraft.api.peripheral.IComputerAccess;
+import dan200.computercraft.api.peripheral.IPeripheral;
+import dan200.computercraft.core.methods.PeripheralMethod;
+import dan200.computercraft.shared.computer.core.ServerContext;
+import dan200.computercraft.shared.peripheral.generic.methods.InventoryMethods;
 import dan200.computercraft.api.peripheral.PeripheralCapability;
 import dan200.computercraft.shared.platform.ForgeItemContainer;
 import dev.ryanhcode.sable.Sable;
@@ -24,6 +35,9 @@ import net.neoforged.neoforge.gametest.PrefixGameTestTemplate;
 import net.neoforged.neoforge.items.ItemStackHandler;
 
 import java.util.Set;
+import java.util.Map;
+import java.util.Optional;
+import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.Arrays;
@@ -98,6 +112,99 @@ public final class DockingGameTests {
                 int received = new ForgeItemContainer(bHandler).moveTo(1, new ForgeItemContainer(destination), 64);
                 helper.assertTrue(received == 20 && bHandler.getStackInSlot(1).isEmpty(), "Undocked receiver can drain real cargo");
                 helper.assertTrue(destination.getStackInSlot(0).getCount() + source.getStackInSlot(0).getCount() == 32, "Conservation across round trip");
+            }).thenSucceed();
+    }
+
+    /** Call the actual CC-generated peripheral method, including its main-thread adapter. */
+    private static Object invoke(IPeripheral peripheral, Map<String, PeripheralMethod> methods,
+                                 IComputerAccess access, String name, Object... args) {
+        ILuaContext context = new ILuaContext() {
+            @Override public long issueMainThreadTask(LuaTask task) {
+                throw new AssertionError("GameTest executes on the server thread");
+            }
+            @Override public MethodResult executeMainThreadTask(LuaTask task) throws LuaException {
+                return MethodResult.of(task.execute());
+            }
+        };
+        try {
+            Object[] results = methods.get(name).apply(peripheral, context, access, new ObjectArguments(args)).getResult();
+            return results == null || results.length == 0 ? null : results[0];
+        } catch (LuaException e) {
+            throw new IllegalStateException(name + " failed through CC's peripheral binding", e);
+        }
+    }
+
+    private static IPeripheral inventoryPeripheral(ItemStackHandler handler) {
+        return new IPeripheral() {
+            @Override public String getType() { return "inventory"; }
+            @Override public Object getTarget() { return handler; }
+            @Override public boolean equals(IPeripheral other) { return this == other; }
+        };
+    }
+
+    @GameTest(template = "empty", timeoutTicks = 200)
+    public static void computerInventoryApi(GameTestHelper helper) {
+        BlockPos aPos = new BlockPos(2, 1, 2);
+        BlockPos bPos = new BlockPos(5, 1, 2);
+        var block = SimBlocks.DOCKING_CONNECTOR.get();
+        helper.setBlock(aPos, block.defaultBlockState().setValue(BlockStateProperties.FACING, Direction.EAST));
+        helper.setBlock(bPos, block.defaultBlockState().setValue(BlockStateProperties.FACING, Direction.WEST));
+        DockingConnectorBlockEntity a = helper.getBlockEntity(aPos);
+        DockingConnectorBlockEntity b = helper.getBlockEntity(bPos);
+        var level = helper.getLevel();
+        IPeripheral pa = level.getCapability(PeripheralCapability.get(), helper.absolutePos(aPos), Direction.UP);
+        IPeripheral pb = level.getCapability(PeripheralCapability.get(), helper.absolutePos(bPos), Direction.UP);
+        helper.assertTrue(pa != null && pb != null, "Both peripherals exist");
+        var supplier = ServerContext.get(level.getServer()).peripheralMethods();
+        var ma = supplier.getSelfMethods(pa);
+        var mb = supplier.getSelfMethods(pb);
+        helper.assertTrue(ma.keySet().containsAll(Set.of("size", "list", "getItemDetail", "getItemLimit", "pushItems", "pullItems", "isDocked", "getOutgoingItemDetail"))
+            && mb.keySet().containsAll(ma.keySet()), "CC must generate all callable Lua bindings, not just reflect Java annotations");
+
+        var source = new ItemStackHandler(2);
+        source.setStackInSlot(0, new ItemStack(Items.IRON_INGOT, 64));
+        source.setStackInSlot(1, new ItemStack(Items.IRON_INGOT, 16));
+        var destination = new ItemStackHandler(2);
+        var named = Map.of("source", inventoryPeripheral(source), "destination", inventoryPeripheral(destination), "a", pa, "b", pb);
+        var access = (IComputerAccess) Proxy.newProxyInstance(IComputerAccess.class.getClassLoader(), new Class<?>[] { IComputerAccess.class },
+            (proxy, method, args) -> switch (method.getName()) {
+                case "getAvailablePeripheral" -> named.get(args[0]);
+                case "getAvailablePeripherals" -> named;
+                default -> throw new AssertionError("Unexpected computer access method " + method.getName());
+            });
+        helper.assertTrue(((Number) invoke(pa, ma, access, "size")).intValue() == 1, "CC reports one slot");
+        helper.assertTrue(((Number) invoke(pa, ma, access, "getItemLimit", 1)).intValue() == 64, "CC slot has 64 capacity");
+        helper.assertTrue(((Number) invoke(pa, ma, access, "pullItems", "source", 1, 64, 1)).intValue() == 0, "Undocked send returns zero");
+        helper.assertTrue(ForgePeripheralTargets.getItemHandler(pa) instanceof DockingItemHandler h && h.getSlots() == 1, "Chest-side CC target exposes the same single slot");
+
+        helper.setBlock(aPos.west(), Blocks.REDSTONE_BLOCK);
+        helper.setBlock(bPos.east(), Blocks.REDSTONE_BLOCK);
+        helper.startSequence()
+            .thenWaitUntil(() -> helper.assertTrue(a.isExtended() && b.isExtended(), "Wait for both connectors to extend"))
+            .thenExecute(() -> {
+                if (!a.hasOtherConnector()) a.pairTo(b);
+                helper.assertTrue(new DockingItemHandler(a).peer() == b, "Reciprocal lock");
+                helper.assertTrue(((Number) invoke(pa, ma, access, "pullItems", "source", 1, 64, 1)).intValue() == 64, "Actual Lua pullItems sends one stack");
+                helper.assertTrue(source.getStackInSlot(0).isEmpty() && b.inventory.getItem(0).getCount() == 64, "Actual source debited exactly once");
+                helper.assertTrue(((Map<?, ?>) invoke(pa, ma, access, "list")).isEmpty(), "Sender list does not double-count remote cargo");
+                helper.assertTrue(((Map<?, ?>) invoke(pb, mb, access, "list")).containsKey(1), "Recipient has cargo in Lua slot one");
+                helper.assertTrue(((Number) invoke(pa, ma, access, "pullItems", "source", 2)).intValue() == 0 && source.getStackInSlot(1).getCount() == 16, "Full buffer rejects additional items");
+                helper.assertTrue(((Number) invoke(pb, mb, access, "pushItems", "a", 1, 10, 1)).intValue() == 0, "Paired alias rejected");
+                helper.assertTrue(((Number) invoke(pb, mb, access, "pushItems", "b", 1, 10, 1)).intValue() == 0, "Self transfer rejected");
+                helper.assertTrue(((Number) invoke(pb, mb, access, "pushItems", "destination", 1, 48, 1)).intValue() == 48, "Actual Lua pushItems collects cargo");
+                try {
+                    // Stock chest code uses CC's target resolver, not the connector's own methods.
+                    var methods = new InventoryMethods();
+                    helper.assertTrue(methods.pushItems(source, access, "a", 2, Optional.empty(), Optional.of(1)) == 16, "Stock chest push to single slot");
+                    helper.assertTrue(methods.pullItems(destination, access, "b", 1, Optional.of(16), Optional.of(1)) == 16, "Stock chest pull from single slot");
+                } catch (LuaException e) { throw new IllegalStateException(e); }
+                a.unDock();
+                b.unDock();
+                helper.assertTrue(((Number) invoke(pb, mb, access, "pushItems", "destination", 1)).intValue() == 16,
+                    "Undocked receiver still drains pending cargo, omitted options work");
+                helper.assertTrue(source.getStackInSlot(0).isEmpty() && source.getStackInSlot(1).isEmpty()
+                    && destination.getStackInSlot(0).getCount() + destination.getStackInSlot(1).getCount() == 80
+                    && a.inventory.getItem(0).isEmpty() && b.inventory.getItem(0).isEmpty(), "All 80 items conserved end to end");
             }).thenSucceed();
     }
 

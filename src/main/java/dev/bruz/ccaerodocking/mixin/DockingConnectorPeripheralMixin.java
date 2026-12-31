@@ -33,7 +33,7 @@ abstract class DockingConnectorPeripheralMixin extends SimPeripheral<DockingConn
     @Unique
     private DockingItemHandler ccAero$handler() throws LuaException {
         if (!DockingItemHandler.live(blockEntity)) throw new LuaException("Docking connector is no longer available");
-        return new DockingItemHandler(blockEntity);
+        return new DockingItemHandler(blockEntity).forComputer();
     }
 
     @LuaFunction(mainThread = true)
@@ -58,6 +58,13 @@ abstract class DockingConnectorPeripheralMixin extends SimPeripheral<DockingConn
     public final int pullItems(IComputerAccess computer, String fromName, int fromSlot,
                                Optional<Integer> limit, Optional<Integer> toSlot) throws LuaException {
         return CC_AERO_METHODS.pullItems(ccAero$handler(), computer, fromName, fromSlot, limit, toSlot);
+    }
+
+    /** Optional status: the outbound stack is not part of this connector's own inventory. */
+    @LuaFunction(mainThread = true)
+    public final Map<?, ?> getOutgoingItemDetail() throws LuaException {
+        ccAero$handler(); // Validate this block entity is still live.
+        return CC_AERO_METHODS.getItemDetail(new DockingItemHandler(blockEntity), 1);
     }
 
     @LuaFunction(mainThread = true)

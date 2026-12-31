@@ -20,10 +20,24 @@ public final class DockingItemHandler implements IItemHandler {
     public static final int RECEIVE = 1;
     private static final int CAPACITY = 64;
     private final DockingConnectorBlockEntity connector;
+    private final boolean computerView;
 
     public DockingItemHandler(DockingConnectorBlockEntity connector) {
-        this.connector = Objects.requireNonNull(connector);
+        this(connector, false);
     }
+
+    private DockingItemHandler(DockingConnectorBlockEntity connector, boolean computerView) {
+        this.connector = Objects.requireNonNull(connector);
+        this.computerView = computerView;
+    }
+
+    /** The CC slot represents the local receive buffer when read, and the peer when inserted. */
+    public DockingItemHandler forComputer() {
+        return computerView ? this : new DockingItemHandler(connector, true);
+    }
+
+    private boolean readsLocal(int slot) { return computerView || slot == RECEIVE; }
+    private boolean writesPeer(int slot) { return computerView || slot == SEND; }
 
     public DockingConnectorBlockEntity owner() { return connector; }
 
@@ -59,39 +73,39 @@ public final class DockingItemHandler implements IItemHandler {
             && entity.getBlockState().getValue(BlockStateProperties.POWERED);
     }
 
-    @Override public int getSlots() { return 2; }
+    @Override public int getSlots() { return computerView ? 1 : 2; }
 
     @Override
     public ItemStack getStackInSlot(int slot) {
-        Objects.checkIndex(slot, 2);
-        DockingConnectorBlockEntity target = slot == SEND ? peer() : live(connector) ? connector : null;
+        Objects.checkIndex(slot, getSlots());
+        DockingConnectorBlockEntity target = readsLocal(slot) ? (live(connector) ? connector : null) : peer();
         return target == null ? ItemStack.EMPTY : target.inventory.getItem(0).copy();
     }
 
     @Override
     public int getSlotLimit(int slot) {
-        Objects.checkIndex(slot, 2);
+        Objects.checkIndex(slot, getSlots());
         return CAPACITY;
     }
 
     @Override
     public boolean isItemValid(int slot, ItemStack stack) {
-        Objects.checkIndex(slot, 2);
-        return slot == SEND && !stack.isEmpty();
+        Objects.checkIndex(slot, getSlots());
+        return writesPeer(slot) && !stack.isEmpty();
     }
 
     @Override
     public ItemStack insertItem(int slot, ItemStack stack, boolean simulate) {
-        Objects.checkIndex(slot, 2);
-        if (slot != SEND || stack.isEmpty()) return stack;
+        Objects.checkIndex(slot, getSlots());
+        if (!writesPeer(slot) || stack.isEmpty()) return stack;
         DockingConnectorBlockEntity target = peer();
         return target == null ? stack : insertIntoBuffer(target, stack, simulate);
     }
 
     @Override
     public ItemStack extractItem(int slot, int amount, boolean simulate) {
-        Objects.checkIndex(slot, 2);
-        if (slot != RECEIVE || amount <= 0 || !live(connector)) return ItemStack.EMPTY;
+        Objects.checkIndex(slot, getSlots());
+        if (!readsLocal(slot) || amount <= 0 || !live(connector)) return ItemStack.EMPTY;
         ItemStack existing = connector.inventory.getItem(0);
         if (existing.isEmpty()) return ItemStack.EMPTY;
         int taken = Math.min(amount, Math.min(existing.getCount(), existing.getMaxStackSize()));
@@ -102,7 +116,7 @@ public final class DockingItemHandler implements IItemHandler {
 
     /** Return rejected cargo to the physical buffer it was removed from, not the outbound slot. */
     ItemStack restore(int slot, ItemStack stack) {
-        return slot == RECEIVE && live(connector) ? insertIntoBuffer(connector, stack, false) : stack;
+        return readsLocal(slot) && live(connector) ? insertIntoBuffer(connector, stack, false) : stack;
     }
 
     private static ItemStack insertIntoBuffer(DockingConnectorBlockEntity target, ItemStack incoming, boolean simulate) {
@@ -124,6 +138,7 @@ public final class DockingItemHandler implements IItemHandler {
 
     /** True if sending to destination would put cargo back in the exact source buffer. */
     boolean aliases(int sourceSlot, DockingItemHandler destination, int destinationSlot) {
-        return sourceSlot == RECEIVE && destinationSlot == SEND && destination.peer() == connector;
+        return readsLocal(sourceSlot) && destination.writesPeer(destinationSlot)
+            && (connector == destination.connector || destination.peer() == connector);
     }
 }

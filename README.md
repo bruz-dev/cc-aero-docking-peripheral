@@ -22,31 +22,34 @@ Simulated is pinned and CC: Tweaked is limited to the 1.122.x–1.123.x release 
 2. Open the root as a Gradle project, select **Gradle Wrapper** and **JDK 21** for the Gradle JVM.
 3. Wait for the first Gradle sync and Minecraft dependency setup (internet access required).
 4. Run `./gradlew build` (Windows: `gradlew.bat build`) in the terminal, or run the Gradle *build* task.
-5. Copy `build/libs/cc-aero-docking-peripheral-1.0.1.jar` (not the sources JAR) into the instance's `mods` folder with the versions above.
+5. Copy `build/libs/cc-aero-docking-peripheral-1.0.2.jar` (not the sources JAR) into the instance's `mods` folder with the versions above.
 
 For a dev instance use `./gradlew runClient` or `./gradlew runServer`. The server run may need its EULA accepted locally before launch. All released mod dependencies are downloaded from Modrinth; their JARs are not redistributed in this repository or bundled into the output. The Gradle wrapper is included.
 
 ## Inventory behavior
 
-The connector is an inventory **interface**, not an ordinary chest. Each connector has one native physical 64-item (or lower item stack limit) buffer. While the pair is mutually locked, the logical slots are:
+The connector is a directional inventory **interface**, not an ordinary chest. Each physical connector has one native 64-item buffer (or a lower item stack limit). ComputerCraft exposes exactly **one** slot:
 
-| Lua slot | Purpose | Insert | Extract |
-| --- | --- | --- | --- |
-| 1 | Outgoing: paired connector's receive buffer | Yes, locked only | No |
-| 2 | Incoming: this connector's receive buffer | No | Yes, even after undock |
+| Operation on Lua slot 1 | Behavior |
+| --- | --- |
+| Read / extract | This connector's receive buffer; cargo can still be collected after undocking. |
+| Insert | Send into the paired connector's receive buffer; allowed only while mutually locked. |
 
-Slot 1 disappears from `list()` while undocked, but `size()` always returns 2. Slot 2 retains any uncollected cargo on the receiving ship. Different item components do not stack. Both directions can operate independently. `list()` from each side may describe the same physical stack (outgoing on A, incoming on B); do not add those two views together when counting stock.
+Both directions can operate independently, but a given send can never use more than the receiving connector's one stack. `list()` and `getItemDetail(1)` show only locally received cargo. `getOutgoingItemDetail()` separately reports cargo waiting on the peer, or nil if it is empty or unavailable. Do not include outgoing status in stock totals. Native non-CC automation retains the original two-direction slot interface (one insert-only and one extract-only) backed by the very same native buffers.
+
+**Migration from 1.0.1:** use Lua slot 1 for receiving as well as sending. Change previous `pushItems(..., 2, ...)`, `getItemDetail(2)` and chest-side `pullItems(dockName, 2, ...)` calls to slot 1. No saved cargo is moved or copied by the update.
 
 The peripheral type remains `docking_connector`, with additional type `inventory`. Existing `getConnectedName()` remains available.
 
 | Function | Behavior |
 | --- | --- |
-| `size()` | Returns 2 |
-| `list()` | Sparse table of occupied slots |
+| `size()` | Returns 1 |
+| `list()` | Sparse table of locally received items (slot 1 only) |
 | `getItemDetail(slot)` | CC item detail table or nil |
 | `getItemLimit(slot)` | Nominal slot capacity 64 (item max stack may be smaller) |
 | `pushItems(toName, fromSlot [, limit [, toSlot]])` | Standard CC transfer; returns items moved |
 | `pullItems(fromName, fromSlot [, limit [, toSlot]])` | Standard CC transfer; returns items moved |
+| `getOutgoingItemDetail()` | Read-only status of the remote receive buffer, or nil |
 | `isDocked()` | True only for a currently loaded, reciprocal locked pair |
 | `getConnectedName()` | Original Aeronautics ship-name method |
 
@@ -69,10 +72,10 @@ On ship B:
 ```lua
 local dock = peripheral.wrap("docking_connector_1")
 local destination = "minecraft:chest_1"
-print(dock.pushItems(destination, 2, 32)) -- collect from B's inbound buffer
+print(dock.pushItems(destination, 1, 32)) -- collect from B's inbound buffer
 ```
 
-Standard chest-side calls work too: `chest.pushItems(dockName, 1, 32, 1)` and `chest.pullItems(dockName, 2, 32)`. You can find all names using `peripheral.getNames()` and inspect methods using `peripheral.getMethods(name)`.
+Standard chest-side calls work too: `chest.pushItems(dockName, 1, 32, 1)` and `chest.pullItems(dockName, 1, 32)`. You can find all names using `peripheral.getNames()` and inspect methods using `peripheral.getMethods(name)`.
 
 See [examples](examples/) for reusable Lua programs.
 
@@ -81,7 +84,7 @@ See [examples](examples/) for reusable Lua programs.
 - The add-on updates the native receiving block entity's actual inventory; there are no ghost items or separately persisted copies.
 - Every handler operation resolves the current peer, checks both loaded block entity identities, locked/extended/powered state, reciprocal coordinates and sublevel identifiers. Cached NeoForge capabilities never retain an old peer or load chunks.
 - All Lua inventory methods execute on the server thread; simulations never mutate storage. Extracted and returned stacks are copies; item identity includes every component, with real item stack limits respected.
-- CC's transfer path is intercepted **only** for docking operations, including chest-side calls. It debits real source items before inserting, avoids self/paired aliases, and returns any rejected remainder to the source. If a sided inventory cannot accept the remainder back, it is dropped once at a Sable-projected dock position.
+- CC's transfer path is intercepted **only** for docking operations, including chest-side calls. It debits real source items before inserting, avoids self/paired aliases in both the native and CC slot views, and returns any rejected remainder to the source. If a sided inventory cannot accept the remainder back, it is dropped once at a Sable-projected dock position.
 - Native block entity dirty marking is performed on each actual buffer mutation. Aeronautics already saves, moves and drops its native inventory.
 - Required mixins fail during loading if the pinned upstream targets change rather than silently exposing a partial implementation.
 
@@ -91,7 +94,7 @@ These guarantees apply to normal, contract-compliant inventory implementations a
 
 Run `./gradlew test` for the deterministic transfer-kernel test suite. It includes short or failed extraction, partial acceptance, incompatible components, full buffers, aliases and 10,000 randomized item-conservation cases. See [in-game acceptance checklist](docs/acceptance-test.md) for the Minecraft/Sable integration tests required before deployment.
 
-Source compatibility was inspected against the exact released Aeronautics and CC binaries. The transfer kernel's eight JUnit tests pass in isolation. **Previously verified on CC 1.123.1:** Gradle compilation, all eight JUnit tests (including 10,000 randomized transfers), JAR packaging, and both actual NeoForge server integration tests passed in [GitHub Actions run #4](https://github.com/bruz-dev/cc-aero-docking-peripheral/actions/runs/52964586714). One game test exercises a same-grid connector pair, the native capability, CC transfer methods, explicit-slot alias rejection, components and undocking. The second assembles two distinct Sable sublevels, verifies cargo survives assembly and old references cannot extract it, transfers real cargo between the ships, and verifies the other direction's buffer is unchanged. Run `./gradlew runGameTestServer` to repeat these tests using CC 1.122.0, or use `-Pcc_version_id=vNI1YrHg` for CC 1.123.1. The [current CI workflow](https://github.com/bruz-dev/cc-aero-docking-peripheral/actions/workflows/build.yml) checks all three released versions in the supported series. The remaining manual acceptance cases (including orderly reload, configuration-specific wiring and long-running multiplayer stress) are recommended before deployment.
+Source compatibility was inspected against the exact released Aeronautics and CC binaries. The transfer kernel's eight JUnit tests pass in isolation. **Previously verified on CC 1.123.1:** Gradle compilation, all eight JUnit tests (including 10,000 randomized transfers), JAR packaging, and both actual NeoForge server integration tests passed in [GitHub Actions run #4](https://github.com/bruz-dev/cc-aero-docking-peripheral/actions/runs/52964586714). One game test exercises a same-grid connector pair, the native capability, CC transfer methods, explicit-slot alias rejection, components and undocking. The second assembles two distinct Sable sublevels, verifies cargo survives assembly and old references cannot extract it, transfers real cargo between the ships, and verifies the other direction's buffer is unchanged. Run `./gradlew runGameTestServer` to repeat these tests using CC 1.122.0, or use `-Pcc_version_id=vNI1YrHg` for CC 1.123.1. The [current CI workflow](https://github.com/bruz-dev/cc-aero-docking-peripheral/actions/workflows/build.yml) checks all three released versions in the supported series. An additional GameTest exercises CC’s actual generated method bindings, including optional arguments, one-slot reporting, full-buffer refusal, self/paired alias rejection, and chest-side transfers. The remaining manual acceptance cases (including orderly reload, configuration-specific wiring and long-running multiplayer stress) are recommended before deployment.
 
 ## Upstream references
 
